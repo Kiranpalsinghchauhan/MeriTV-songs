@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Meri TV - Singers</title>
+  <style>
+    body{background:#0d1117;color:#fff;font:14px Arial,sans-serif;margin:0;padding:12px}
+    input,button{font:inherit;padding:10px 12px;border-radius:8px;border:2px solid #30363d;background:#21262d;color:#fff}
+    button{cursor:pointer}button:focus,input:focus{outline:none;border-color:#f7b731}
+    .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.row input{flex:1;min-width:0}
+    .main{display:flex;flex-wrap:wrap;gap:12px}.left{flex:2 1 320px}#list{flex:1 1 240px;max-height:75vh;overflow:auto}
+    .box{aspect-ratio:16/9;background:#000}#player{width:100%;height:100%}
+    .card{display:flex;gap:8px;align-items:center;width:100%;text-align:left;margin-bottom:6px}.card img{width:80px}.card.on{border-color:#238636}
+  </style>
+</head>
+<body>
+  <div class="row">
+    <input id="q" placeholder="Singer or song name">
+    <button id="go">Search</button>
+    <button id="keyBtn">API key</button>
+  </div>
+  <div class="row" id="chips"></div>
+  <div class="main">
+    <div class="left">
+      <div class="box"><div id="player"></div></div>
+      <div class="row" style="margin-top:8px">
+        <button id="prev">Prev</button>
+        <button id="play">Play / Pause</button>
+        <button id="next">Next</button>
+      </div>
+      <div id="status">Choose a singer</div>
+    </div>
+    <div id="list"></div>
+  </div>
+  <script>
+    // Optional: put your key between the quotes so customers need not type it.
+    const BUILT_IN_KEY='';
+    const SINGERS=['Kishore Kumar','Lata Mangeshkar','Mohammed Rafi','Kumar Sanu','Alka Yagnik','Arijit Singh','Shreya Ghoshal'];
+    const $=id=>document.getElementById(id), say=t=>$('status').textContent=t;
+    const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+    let player,ready=false,songs=[],at=0,errors=0,latest=0;
+    function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+    const plain=s=>new DOMParser().parseFromString(s,'text/html').documentElement.textContent;
+    function mark(){[...$('list').children].forEach((c,i)=>c.classList.toggle('on',i===at))}
+    function play(i){if(!songs.length)return;at=(i+songs.length)%songs.length;mark();if(ready)player.loadVideoById(songs[at].id);else say('Player is loading…')}
+    function show(items){songs=items;errors=0;at=0;
+      $('list').replaceChildren(...items.map((s,i)=>{const b=el('button','','card'),img=el('img');img.src=s.img;img.alt='';b.append(img,el('span',s.title));b.onclick=()=>{errors=0;play(i)};return b}));
+      say(items.length?items.length+' songs':'No songs found');play(0)}
+    async function search(text){
+      const q=text.trim();if(!q)return;
+      const mine=++latest,ck='yt_'+q.toLowerCase();
+      try{const c=JSON.parse(store.get(ck));if(c&&Date.now()-c.t<864e5)return show(c.items)}catch{}
+      const key=BUILT_IN_KEY||store.get('ytkey');
+      if(!key)return say('Tap "API key" and paste your YouTube Data API key first.');
+      say('Searching…');
+      try{
+        const r=await fetch('https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',q:q+' hindi songs',type:'video',videoEmbeddable:'true',maxResults:'25',key}));
+        const j=await r.json();if(mine!==latest)return;
+        if(!r.ok)return say('API error: '+(j.error?.message||r.status));
+        const items=j.items.filter(x=>x.id.videoId).map(x=>({id:x.id.videoId,title:plain(x.snippet.title),img:x.snippet.thumbnails.default.url}));
+        if(items.length)store.set(ck,JSON.stringify({t:Date.now(),items}));show(items);
+      }catch{say('Could not connect. Check your internet.')}}
+    for(const n of SINGERS){const b=el('button',n);b.onclick=()=>{$('q').value=n;search(n)};$('chips').append(b)}
+    $('go').onclick=()=>search($('q').value);
+    $('q').onkeydown=e=>{if(e.key==='Enter')search(e.target.value)};
+    $('keyBtn').onclick=()=>{const k=prompt('YouTube Data API key');if(k){store.set('ytkey',k.trim());say('Key saved')}};
+    $('prev').onclick=()=>{errors=0;play(at-1)};$('next').onclick=()=>{errors=0;play(at+1)};
+    $('play').onclick=()=>{if(ready)player.getPlayerState()===1?player.pauseVideo():player.playVideo()};
+    window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{rel:0,playsinline:1,origin:location.origin},events:{
+      onReady:()=>{ready=true;if(songs.length)play(at)},
+      onStateChange:e=>{if(e.data===1){errors=0;say('▶ '+songs[at].title)}if(e.data===0)play(at+1)},
+      onError:e=>{if(e.data===153)return say('Error 153: open this page from an https address.');
+        if(++errors>=songs.length)return say('These videos cannot play here. Try another search.');play(at+1)}}})};
+    const s=el('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s);
+  </script>
+</body>
+</html>
